@@ -209,7 +209,7 @@ export function explainDbError(e: any): string {
 }
 
 async function init(): Promise<Driver> {
-  const url = process.env.DATABASE_URL?.trim();
+  const url = (process.env.DATABASE_URL || process.env.POSTGRES_URL)?.trim();
   if (!url && process.env.VERCEL) throw new ConfigError("DATABASE_URL is not set. Add your Supabase Transaction pooler string in Vercel → Project → Settings → Environment Variables, then redeploy.");
   if (url && /\[YOUR-PASSWORD\]/i.test(url)) throw new ConfigError("DATABASE_URL still contains [YOUR-PASSWORD]. Replace it, including the brackets, with your database password.");
   const d = url ? await postgresDriver(url) : await pgliteDriver();
