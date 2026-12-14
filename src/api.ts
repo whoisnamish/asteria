@@ -1,0 +1,56 @@
+/** Thin fetch wrapper. All state-changing requests carry the X-Asteria header the server requires. */
+export class ApiError extends Error { constructor(message: string, public status: number, public data: any) { super(message); } }
+
+type Raw = { ok: boolean; status: number; data: any };
+const send = (path: string, method: string, body?: unknown): Promise<Raw> =>
+  fetch(`/api${path}`, {
+    method,
+    headers: { "Content-Type": "application/json", "X-Asteria": "1" },
+    credentials: "same-origin",
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  }).then(async (res) => ({ ok: res.ok, status: res.status, data: await res.json().catch(() => ({})) }));
+
+/** GETs started before the app rendered (see prefetch), each handed out once. */
+const early = new Map<string, Promise<Raw>>();
+/** Identical GETs in flight at the same moment share one request. */
+const inflight = new Map<string, Promise<Raw>>();
+
+/**
+ * Starts the first screen's GETs immediately, in parallel with the session check, instead of after
+ * it: saves a full round trip to the server on every launch. Unused ones are dropped after 10 s.
+ */
+export function prefetch(paths: string[]) {
+  for (const p of paths) if (!early.has(p)) early.set(p, send(p, "GET").catch(() => ({ ok: false, status: 0, data: {} })));
+  setTimeout(() => early.clear(), 10_000);
+}
+
+export async function api<T = any>(path: string, opts: { method?: string; body?: unknown } = {}): Promise<T> {
+  const method = opts.method ?? (opts.body ? "POST" : "GET");
+  let r: Raw;
+  if (method === "GET") {
+    const pre = early.get(path);
+    if (pre) { early.delete(path); r = await pre; }
+    if (!pre || r!.status === 0) {
+      let f = inflight.get(path);
+      if (!f) { f = send(path, "GET"); inflight.set(path, f); f.finally(() => inflight.delete(path)); }
+      r = await f;
+    }
+  } else r = await send(path, method, opts.body);
+  if (!r!.ok) {
+    if (r!.status === 401 && !path.startsWith("/auth")) window.dispatchEvent(new Event("folio:signed-out"));
+    throw new ApiError(r!.data.error ?? "Something went wrong.", r!.status, r!.data);
+  }
+  return r!.data as T;
+}
+
+export interface User { id: number; email: string; name: string; baseCurrency: string; monthlyBudgetMinor: number | null; alertThreshold: number; lastReviewedAt: string; hasMarketKey: boolean; marketSource?: "owner" | "user" | null; hasAssistantKey: boolean; hasIngestToken: boolean; onboarded: boolean; tourStep: number;
+  accent: string; marketSymbols: string[]; notify: Record<"budget" | "scholarship" | "card" | "transactions" | "daily" | "weekly" | "investing" | "quiet", boolean>; profile: { goals?: string[]; incomes?: string[]; problems?: string[]; spendMinor?: number; setupStep?: number; setupDone?: boolean } }
+export interface Account { id: number; kind: string; bank: string | null; name: string; cardType: string | null; last4: string | null; currency: string; balanceMinor: number | null; balanceAsOf: string | null; balanceSource: string | null; theme: string;
+  /** What the card shows under its balance. */ cardLine?: "auto" | "cycle" | "topup" | "updated"; statementDay?: number | null; dueDay?: number | null; lastTopup?: string | null }
+export interface Category { id: number; key: string | null; name: string; icon: string; slot: number; kind: string; budgetMinor: number | null }
+export interface Txn {
+  id: number; type: "expense" | "income" | "refund" | "transfer"; amountMinor: number; currency: string; date: string; time: string | null; tz: string | null; dateInferred: boolean;
+  merchant: string; rawDescriptor: string | null; categoryId: number | null; categoryKey: string | null; categoryName: string | null; categoryIcon: string | null; categorySlot: number | null; subcategory: string | null;
+  accountId: number | null; accountName: string | null; last4: string | null; transferAccountId: number | null; transferName: string | null; paymentMethod: string | null;
+  note: string | null; source: string; needsReview: boolean; createdAt: string; isNew: boolean; recurring: boolean; rawSms: string | null; incomeLinked: boolean;
+}
