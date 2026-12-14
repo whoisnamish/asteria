@@ -24,7 +24,7 @@ export function Overview() {
   const next = dues[0];
   const days = s ? s.daysInMonth - s.daysElapsed + 1 : 0;
   const tiles: { page: Page; tint: string; icon: string; k: string; v: string; sub: string }[] = [
-    { page: "budget", tint: "#2fd08a", icon: "percent", k: "Left to spend", v: s?.remaining != null ? money(s.remaining, ccy) : "No budget", sub: s?.remaining != null ? `${days} days left` : "Set one in Budget" },
+    { page: "budget", tint: "#2fd08a", icon: "percent", k: "Left to spend", v: s?.budget != null ? money(s.budget - mo.spent, ccy) : "No budget", sub: s?.budget != null ? `${days} days left` : "Set one in Budget" },
     { page: "spending", tint: "#ff8a3d", icon: "basket", k: "Spent this month", v: money(mo.spent, ccy), sub: `${mo.count} transaction${mo.count === 1 ? "" : "s"}` },
     { page: "networth", tint: "#9d7bff", icon: "trend", k: "Net worth", v: money(n.total, n.base), sub: "Cash, cards & investments" },
     { page: "cards", tint: "#3d8bff", icon: "card", k: "Next due", v: next ? short(next.due) : "—", sub: next ? `${next.a.name} · ${daysTo(next.due)}d` : "No due dates set" },

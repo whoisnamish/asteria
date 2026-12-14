@@ -9,6 +9,7 @@ import { Ctx, clearCache, useApp as useAppCtx, type AppCtx, type Page } from "./
 import { Icon } from "./ui/Icon.tsx";
 import { LogoMark } from "./ui/Logo.tsx";
 import { haptic } from "./ui/haptics.ts";
+import { Glass } from "./ui/Glass.tsx";
 import { Auth } from "./screens/Auth.tsx";
 import { Wallet, CardDetail } from "./screens/Wallet.tsx";
 import { Spending, Calendar } from "./screens/Spending.tsx";
@@ -77,25 +78,27 @@ export function App() {
 
         {menu && <div className="scrim" onClick={() => setMenu(null)} />}
         {menu === "add" && (
-          <div className="pop" role="menu">
+          <Glass className="pop" role="menu">
             <button role="menuitem" onClick={() => ctx.openAdd("expense")}><Icon name="swap" />Add transaction</button>
             <button role="menuitem" onClick={() => ctx.openAdd("income")}><Icon name="in" />Add income</button>
             <button role="menuitem" onClick={() => ctx.openAdd("card")}><Icon name="card" />Add card</button>
-          </div>
+          </Glass>
         )}
         {menu === "pages" && (
           <nav className="fan" aria-label="Pages">
             {GROUPS.map((g, i) => (
               <button key={g.id} aria-current={group === g.id ? "page" : undefined} style={{ animationDelay: `${(GROUPS.length - 1 - i) * 40}ms` }} onClick={() => { haptic("selection"); go(g.first); }}>
-                <span className="c"><Icon name={g.icon} /></span><span className="l">{g.label}</span>
+                {group === g.id
+                  ? <><span className="c cur"><Icon name={g.icon} /></span><span className="l cur">{g.label}</span></>
+                  : <><Glass className="c"><Icon name={g.icon} /></Glass><Glass className="l">{g.label}</Glass></>}
               </button>
             ))}
           </nav>
         )}
         <nav className="fnav" aria-label="Main">
-          <button className={`fbtn ${menu === "pages" ? "open" : ""}`} aria-label="Wallet, Spending, Assets" aria-expanded={menu === "pages"} onClick={() => setMenu(menu === "pages" ? null : "pages")}><Icon name={menu === "pages" ? "x" : groupIcon} /></button>
-          <button className={`fbtn main ${menu === "add" ? "open" : ""}`} aria-label="Add" aria-expanded={menu === "add"} onClick={() => setMenu(menu === "add" ? null : "add")}><Icon name={menu === "add" ? "x" : "plus"} /></button>
-          <button className="fbtn" aria-label="Overview" aria-current={page === "overview" ? "page" : undefined} onClick={() => go("overview")}><Icon name="grid" /></button>
+          <Glass as="button" interactive className="fbtn" aria-label="Wallet, Spending, Assets" aria-expanded={menu === "pages"} onClick={() => { haptic("selection"); setMenu(menu === "pages" ? null : "pages"); }}><Swap k={menu === "pages" ? "x" : groupIcon} /></Glass>
+          <Glass as="button" interactive className="fbtn main" aria-label="Add" aria-expanded={menu === "add"} onClick={() => { haptic("selection"); setMenu(menu === "add" ? null : "add"); }}><Swap k={menu === "add" ? "x" : "plus"} /></Glass>
+          <Glass as="button" interactive className="fbtn" aria-label="Overview" aria-current={page === "overview" ? "page" : undefined} onClick={() => go("overview")}><Icon name="grid" /></Glass>
         </nav>
 
         {add && <AddSheet kind={add} onClose={() => setAdd(null)} />}
@@ -135,10 +138,15 @@ export function TitleMenu({ right }: { right?: React.ReactNode }) {
       {right}
       {open && <>
         <div className="scrim clear" onClick={() => setOpen(false)} />
-        <div className="tmenu" role="menu">
-          {siblings.map((p) => <button key={p} role="menuitem" onClick={() => { setOpen(false); haptic("selection"); go(p); }}>{PAGES[p].label}{p === page && <Icon name="check" />}</button>)}
-        </div>
+        <Glass className="tmenu" role="menu">
+          {siblings.map((p) => <button key={p} role="menuitem" onClick={() => { setOpen(false); haptic("selection"); go(p); }}><Icon name={PAGES[p].icon} /><span>{PAGES[p].label}</span>{p === page && <Icon name="check" />}</button>)}
+        </Glass>
       </>}
     </header>
   );
+}
+
+/** An icon that swaps with a quick rotate-and-fade, keyed by name (the + turning into an ✕). */
+function Swap({ k }: { k: string }) {
+  return <span key={k} className="swap"><Icon name={k} /></span>;
 }

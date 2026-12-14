@@ -8,7 +8,7 @@ import { TitleMenu } from "../App.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { haptic } from "../ui/haptics.ts";
 import { Empty, MASK, Period, Ring, Roll, money, thisMonth, useApp, useLoad } from "../ui/kit.tsx";
-import { catIcon, slot } from "./shared.tsx";
+import { catIcon, slot, useMonth } from "./shared.tsx";
 import type { Summary } from "./Spending.tsx";
 import { toMinor } from "../../shared/money.ts";
 
@@ -17,13 +17,21 @@ export function Budget() {
   const [month, setMonth] = useState(thisMonth());
   const [amount, setAmount] = useState("");
   const s = useLoad<{ summary: Summary }>(`budget:${month}`, () => api(`/budget?month=${month}`), [month, version]).data?.summary;
-  const ccy = s?.currency ?? user.baseCurrency;
+  // Spending converted from every currency at live rates (the server's summary counts only the base one).
+  const mo = useMonth(month);
+  const ccy = mo.base;
+  const spent = mo.spent;
+  const remaining = s?.budget != null ? s.budget - spent : null;
+  const cats = mo.categories.map((c, i) => {
+    const b = s?.categories.find((x) => String(x.id) === c.key);
+    return { id: c.key, name: c.name, icon: b?.icon ?? c.icon ?? "dots", slot: c.slot || b?.slot || (i % 8) + 1, spent: c.spent, budget: b?.budget ?? null };
+  });
   const current = month === thisMonth();
   const gone = s ? (current ? s.daysElapsed / s.daysInMonth : 1) : 0;
-  const used = s?.budget ? s.spent / s.budget : 0;
+  const used = s?.budget ? spent / s.budget : 0;
   const pace = used <= gone + 0.03 ? ["On pace", "good"] : used <= gone + 0.15 ? ["A bit fast", "warn"] : ["Too fast", "crit"];
   const daysLeft = s ? (current ? s.daysInMonth - s.daysElapsed + 1 : 0) : 0;
-  const safe = s?.remaining != null && daysLeft ? Math.max(0, Math.floor(s.remaining / daysLeft)) : null;
+  const safe = remaining != null && daysLeft ? Math.max(0, Math.floor(remaining / daysLeft)) : null;
 
   async function setBudget() {
     const m = toMinor(amount, ccy); if (!m) return;
@@ -45,31 +53,31 @@ export function Budget() {
         <div className="card">
           <span className="card-k">Left to spend</span>
           <div className="row-between" style={{ marginTop: 2 }}>
-            <span className={`big ${s.remaining! < 0 ? "neg" : ""}`}>{hide ? MASK : <Roll text={money(s.remaining!, ccy)} />}</span>
-            <span className={`spill ${pace[1]}`}>{s.remaining! < 0 ? "Over budget" : pace[0]}</span>
+            <span className={`big ${remaining! < 0 ? "neg" : ""}`}>{hide ? MASK : <Roll text={money(remaining!, ccy)} />}</span>
+            <span className={`spill ${pace[1]}`}>{remaining! < 0 ? "Over budget" : pace[0]}</span>
           </div>
           <div className="bar"><i className={pace[1]} style={{ width: `${Math.min(100, used * 100)}%` }} />{current && <s style={{ left: `${gone * 100}%` }} />}</div>
           <div className="row-between" style={{ fontSize: 13.5, color: "var(--ink-3)" }}><span>{Math.round(used * 100)}% spent</span><span>{current ? `${daysLeft} days left` : "Month closed"}</span></div>
           <div className="hr" />
           <dl className="kv">
             <dt>Budget</dt><dd>{hide ? MASK : money(s.budget!, ccy)}</dd>
-            <dt>Spent</dt><dd>{hide ? MASK : money(s.spent, ccy)}</dd>
+            <dt>Spent</dt><dd>{hide ? MASK : money(spent, ccy)}</dd>
             {safe != null && <><dt>Safe to spend</dt><dd>{hide ? MASK : money(safe, ccy)} <span className="muted" style={{ fontWeight: 400 }}>/ day</span></dd></>}
           </dl>
         </div>
         <span className="section-k">Categories</span>
         <div className="list">
-          {s.categories.length === 0 && <div className="li"><span className="t"><small>No spending in this month yet.</small></span></div>}
-          {s.categories.map((c) => {
+          {cats.length === 0 && <div className="li"><span className="t"><small>No spending in this month yet.</small></span></div>}
+          {cats.map((c) => {
             const p = c.budget ? c.spent / c.budget : null;
             const fast = p != null && p > gone + 0.15;
             return (
               <div key={c.id} className="li">
-                <Ring pct={p ?? (s.spent ? c.spent / s.spent : 0)} color={p != null && p > 1 ? "var(--negative)" : slot(c.slot)}><span style={{ color: slot(c.slot) }}><Icon name={catIcon({ categoryIcon: c.icon })} /></span></Ring>
+                <Ring pct={p ?? (spent ? c.spent / spent : 0)} color={p != null && p > 1 ? "var(--negative)" : slot(c.slot)}><span style={{ color: slot(c.slot) }}><Icon name={catIcon({ categoryIcon: c.icon })} /></span></Ring>
                 <span className="t"><b>{c.name.split(" / ")[0]}</b><small className="num">{hide ? MASK : money(c.spent, ccy)}{c.budget ? ` of ${hide ? MASK : money(c.budget, ccy)}` : ""}</small></span>
                 <span className="a">
                   {c.budget ? <><b>{hide ? MASK : money(Math.abs(c.budget - c.spent), ccy)}</b><small className={c.spent > c.budget || fast ? "neg" : ""}>{c.spent > c.budget ? "over" : fast ? "Too fast" : "left"}</small></>
-                    : <><b>{Math.round((c.spent / (s.spent || 1)) * 100)}%</b><small>of spending</small></>}
+                    : <><b>{Math.round((c.spent / (spent || 1)) * 100)}%</b><small>of spending</small></>}
                 </span>
               </div>
             );

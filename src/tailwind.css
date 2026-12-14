@@ -1,0 +1,10 @@
+/* Tailwind only for the liquid-glass components in src/components. No preflight (Tailwind's
+   reset), so it cannot restyle Asteria's own elements; only theme tokens and the utilities those
+   components use. Only src/components is scanned: Asteria's own class names ("ring", "block")
+   must not turn into utilities. */
+@layer theme, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities) source(none);
+@source "./components";
+/* dark: follows the resolved theme on <html> (theme-init.js always sets it). */
+@custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));

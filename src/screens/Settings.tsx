@@ -6,7 +6,7 @@ import { Icon } from "../ui/Icon.tsx";
 import { haptic } from "../ui/haptics.ts";
 import { useApp } from "../ui/kit.tsx";
 
-const applyTheme = (t: string) => { if (t === "system") delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t; };
+const applyTheme = (t: string) => { document.documentElement.dataset.theme = t === "light" || t === "dark" ? t : matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"; };
 try { applyTheme(localStorage.getItem("asteria-theme") ?? "system"); } catch { /* storage off */ }
 
 export function Settings() {

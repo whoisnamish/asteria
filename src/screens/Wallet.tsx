@@ -8,9 +8,12 @@ import { motion } from "motion/react";
 import { api, type Account, type Txn } from "../api.ts";
 import { TitleMenu } from "../App.tsx";
 import { Icon } from "../ui/Icon.tsx";
-import { WalletCard, billingCycle } from "../ui/WalletCard.tsx";
-import { Empty, MASK, Period, Roll, Sheet, money, thisMonth, useApp, useLoad } from "../ui/kit.tsx";
-import { ByDay, daysTo, short } from "./shared.tsx";
+import { Glass } from "../ui/Glass.tsx";
+import { haptic } from "../ui/haptics.ts";
+import { billingCycle } from "../ui/WalletCard.tsx";
+import { MatteCard } from "../ui/MatteCard.tsx";
+import { Empty, MASK, Period, Roll, Sheet, money, thisMonth, toBaseMinor, useApp, useLoad } from "../ui/kit.tsx";
+import { ByDay, daysTo, short, useRates } from "./shared.tsx";
 
 const isCredit = (a: Account) => /credit/i.test(a.cardType ?? "");
 const isDebit = (a: Account) => a.kind === "bank" || /debit|prepaid|forex/i.test(a.cardType ?? "");
@@ -19,20 +22,26 @@ const isCash = (a: Account) => a.kind === "cash" || a.kind === "wallet";
 export function HeaderIcons() {
   const { hide, setHide, go } = useApp();
   return (
-    <div className="ipill">
-      <button onClick={() => setHide(!hide)} aria-label={hide ? "Show amounts" : "Hide amounts"} aria-pressed={hide}><Icon name={hide ? "eyeOff" : "eye"} /></button>
+    <Glass className="ipill">
+      <button onClick={() => { haptic("selection"); setHide(!hide); }} aria-label={hide ? "Show amounts" : "Hide amounts"} aria-pressed={hide}><Icon name={hide ? "eyeOff" : "eye"} /></button>
       <button onClick={() => go("settings")} aria-label="Settings"><Icon name="gear" /></button>
-    </div>
+    </Glass>
   );
 }
 
 export function Wallet() {
-  const { accounts, page, openCard, openAdd, hide, user } = useApp();
-  const [summary, setSummary] = useState(false);
+  const { accounts, page, openCard, openAdd, hide, setHide, user } = useApp();
   const list = accounts.filter((a) => page === "credit" ? isCredit(a) : page === "debit" ? isDebit(a) : page === "cash" ? isCash(a) : true);
-  const withBal = list.filter((a) => a.balanceMinor != null);
-  const byCcy = new Map<string, number>();
-  for (const a of withBal) byCcy.set(a.currency, (byCcy.get(a.currency) ?? 0) + a.balanceMinor!);
+  const base = user.baseCurrency;
+  const rates = useRates(base);
+  const conv = (a: Account) => toBaseMinor(a.balanceMinor ?? 0, a.currency, base, rates);
+  const have = list.filter((a) => a.balanceMinor != null && a.balanceMinor >= 0).reduce((s, a) => s + conv(a), 0);
+  const owed = list.filter((a) => a.balanceMinor != null && a.balanceMinor < 0).reduce((s, a) => s - conv(a), 0);
+  const credit = page === "credit";
+  const headline = credit ? owed : have - owed;
+  const dues = list.filter((a) => a.statementDay && a.dueDay).map((a) => billingCycle(a.statementDay!, a.dueDay).due!).filter(Boolean).sort((x, y) => +x - +y);
+  const nextDue = dues[0];
+  const dueIn = nextDue ? daysTo(nextDue) : null;
   return (
     <>
       <TitleMenu right={<HeaderIcons />} />
@@ -41,24 +50,27 @@ export function Wallet() {
           <button className="btn" onClick={() => openAdd("card")}><Icon name="plus" />Add card</button>
         </Empty>
       ) : <>
-        <button className="card tight row-between" onClick={() => setSummary(!summary)} aria-expanded={summary} style={{ borderRadius: 18 }}>
-          <span className="row-between" style={{ gap: 8, color: "var(--ink-2)" }}><Icon name={summary ? "eyeOff" : "eye"} />{summary ? "Hide summary" : "Show summary"}</span>
-          <Icon name={summary ? "chevUp" : "chevDown"} />
-        </button>
-        {summary && (
-          <motion.div className="card" initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25, ease: [0.2, 0.7, 0.2, 1] }}>
-            <span className="card-k">Balance across {withBal.length} of {list.length}</span>
-            <dl className="kv" style={{ marginTop: 10 }}>
-              {[...byCcy].map(([c, v]) => <div key={c} style={{ display: "contents" }}><dt>{c}</dt><dd>{hide ? MASK : money(v, c)}</dd></div>)}
-              {byCcy.size === 0 && <><dt>No balances yet</dt><dd>—</dd></>}
-            </dl>
-          </motion.div>
-        )}
+        <section className="card sum">
+          <div className="row-between">
+            <span className="card-k">{credit ? "Owed on cards" : "Net balance"}</span>
+            <button className="eye" onClick={() => { haptic("selection"); setHide(!hide); }} aria-label={hide ? "Show amounts" : "Hide amounts"}><Icon name={hide ? "eye" : "eyeOff"} /></button>
+          </div>
+          <div className="sum-v">
+            <span className="big num">{hide ? MASK : <Roll text={money(headline, base)} />}</span>
+            {credit && dueIn != null ? <span className={`spill ${dueIn <= 3 ? "crit" : dueIn <= 10 ? "warn" : "good"}`}>Due in {dueIn}d</span>
+              : <span className="spill good">{list.length} {list.length === 1 ? "account" : "accounts"}</span>}
+          </div>
+          <dl className="kv sum-kv">
+            {!credit && <><dt>Cash &amp; bank</dt><dd>{hide ? MASK : money(have, base)}</dd></>}
+            <dt>{credit ? "Cards" : "Owed on cards"}</dt><dd>{credit ? list.length : hide ? MASK : money(owed, base)}</dd>
+            {nextDue && <><dt>Next due</dt><dd>{short(nextDue)}</dd></>}
+          </dl>
+        </section>
         <div className="stack">
           {list.map((a, i) => (
-            <motion.div key={a.id} className="stack-card" style={{ zIndex: i }} initial={{ opacity: 0, y: 40 }} animate={{ opacity: 1, y: 0 }}
-              transition={{ type: "spring", visualDuration: 0.45, bounce: 0.18, delay: i * 0.05 }} whileTap={{ scale: 0.98 }}>
-              <WalletCard account={a} onClick={() => openCard(a)} holder={user.name} />
+            <motion.div key={a.id} className="stack-card" style={{ zIndex: i }} initial={{ opacity: 0, y: 48, scale: 0.96 }} animate={{ opacity: 1, y: 0, scale: 1 }}
+              transition={{ type: "spring", visualDuration: 0.5, bounce: 0.15, delay: 0.04 + i * 0.05 }} whileTap={{ scale: 0.985 }}>
+              <MatteCard account={a} hide={hide} onClick={() => { haptic("selection"); openCard(a); }} />
             </motion.div>
           ))}
         </div>
@@ -80,7 +92,7 @@ export function CardDetail({ account: a, onClose }: { account: Account; onClose:
   return (
     <Sheet onClose={onClose} title={<Period month={month} onChange={setMonth} max={thisMonth()} />}>
       <motion.div initial={{ scale: 0.94, y: 20, opacity: 0 }} animate={{ scale: 1, y: 0, opacity: 1 }} transition={{ type: "spring", visualDuration: 0.4, bounce: 0.2 }}>
-        <WalletCard account={a} holder={user.name} />
+        <MatteCard account={a} hide={hide} big />
       </motion.div>
       <div className="card">
         <span className="card-k">{credit ? "Available limit" : "Balance"}</span>

@@ -7,6 +7,7 @@ import { useMemo, useState } from "react";
 import { api, type Txn } from "../api.ts";
 import { TitleMenu } from "../App.tsx";
 import { Icon } from "../ui/Icon.tsx";
+import { Glass } from "../ui/Glass.tsx";
 import { Donut, Empty, MASK, Period, money, thisMonth, toBaseMinor, useApp, useLoad } from "../ui/kit.tsx";
 import { ByDay, slot, useMonth, useRates } from "./shared.tsx";
 
@@ -34,20 +35,20 @@ export function Spending() {
     return [...m].sort((a, b) => b[1] - a[1]).map(([c, v], i) => ({ c, pct: Math.round((v / sum) * 100), color: CCY_COLOR[i % CCY_COLOR.length] }));
   }, [shown, mo.rates]); // eslint-disable-line react-hooks/exhaustive-deps
   const parts = type === "expense"
-    ? mo.categories.map((c) => ({ key: c.key, label: c.name.split(" / ")[0], value: c.spent, color: slot(c.slot) }))
+    ? mo.categories.map((c, i) => ({ key: c.key, label: c.name.split(" / ")[0], value: c.spent, color: c.slot ? slot(c.slot) : `var(--s${(i % 8) + 1})` }))
     : shown.reduce((acc, x) => { const k = x.merchant; const f = acc.find((a) => a.key === k); if (f) f.value += toBase(x); else acc.push({ key: k, label: k, value: toBase(x), color: `var(--s${(acc.length % 8) + 1})` }); return acc; }, [] as { key: string; label: string; value: number; color: string }[]);
   const total = parts.reduce((a, p) => a + p.value, 0);
 
   return (
     <>
       <TitleMenu right={
-        <div className="period">
+        <Glass className="period">
           <button onClick={() => setMonth(shiftM(month, -1))} aria-label="Previous month"><Icon name="back" /></button>
           <button className="mid" onClick={() => setType(type === "expense" ? "income" : "expense")} aria-label={`Showing ${type}. Switch`}>
             {new Date(`${month}-01T00:00:00`).toLocaleDateString("en-US", { month: "short", year: "numeric" })}<small>{type === "expense" ? "Expense" : "Income"}<Icon name="chevDown" /></small>
           </button>
           <button onClick={() => setMonth(shiftM(month, 1))} disabled={month >= thisMonth()} aria-label="Next month"><Icon name="chevron" /></button>
-        </div>
+        </Glass>
       } />
       {t && shown.length === 0 ? (
         <Empty icon="basket" title={type === "expense" ? "No spending yet" : "No income yet"} text="Paste a bank text or add one by hand to see the month by category.">
