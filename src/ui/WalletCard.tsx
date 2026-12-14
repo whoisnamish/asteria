@@ -40,6 +40,7 @@ const FINISH: Record<string, { label: string; dark: boolean }> = {
   graphite: { label: "Platinum", dark: true }, plum: { label: "Signature", dark: true }, ember: { label: "Copper", dark: true },
   ocean: { label: "Frost", dark: false }, mint: { label: "Mint", dark: false }, sand: { label: "Gold", dark: false },
 };
+const cap = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
 const kindLabel = (a: Account) => a.cardType ?? (a.kind === "wallet" ? "Stored-value wallet" : a.kind === "cash" ? "Cash" : a.kind === "bank" ? "Bank account" : "Card");
 const network = (a: Account) => /visa/i.test(a.cardType ?? "") ? "VISA" : /master/i.test(a.cardType ?? "") ? "mastercard" : /amex|american/i.test(a.cardType ?? "") ? "AMEX" : /rupay/i.test(a.cardType ?? "") ? "RuPay" : null;
 
@@ -63,10 +64,10 @@ export function WalletCard({ account, onClick, peek = false, masked = false, sho
   );
   const face = art ? <CardArt theme={a.theme} holder={holder} /> : mini ? miniFace : (
     <>
-      <div className="bc-top"><span className="bc-type">{kindLabel(a)}</span><span className="bc-bank">{a.kind === "cash" ? <LogoMark size={22} mono /> : (a.bank ?? a.name)}</span></div>
+      <div className="bc-top"><span className="bc-type">{a.kind === "card" || a.kind === "bank" ? (a.name && a.name !== a.bank ? a.name : cap(kindLabel(a))) : cap(kindLabel(a))}</span><span className="bc-bank">{a.kind === "cash" ? <LogoMark size={22} mono /> : (a.bank ?? a.name)}</span></div>
       {(a.kind === "card" || a.kind === "bank") && !peek && <svg className="bc-chip" viewBox="0 0 124 92" aria-hidden="true"><Chip /></svg>}
       <div className="bc-bot">
-        <span className="bc-num">{a.last4 ? `•••• ${a.last4}` : a.name}</span>
+        <span className="bc-num">{a.last4 ? `•••• ${a.last4}` : cap(kindLabel(a))}</span>
         <span className="bc-net">{network(a) ?? a.currency}</span>
       </div>
     </>

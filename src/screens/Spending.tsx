@@ -8,7 +8,7 @@ import { api, type Txn } from "../api.ts";
 import { TitleMenu } from "../App.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { Donut, Empty, MASK, Period, money, thisMonth, toBaseMinor, useApp, useLoad } from "../ui/kit.tsx";
-import { ByDay, slot } from "./shared.tsx";
+import { ByDay, slot, useMonth, useRates } from "./shared.tsx";
 
 interface Summary { month: string; currency: string; spent: number; count: number; budget: number | null; remaining: number | null; pctUsed: number | null; daysElapsed: number; daysInMonth: number; dailyAverage: number;
   categories: { id: number; name: string; icon: string; slot: number; spent: number; budget: number | null; pct: number | null }[]; daily: { date: string; spent: number }[] }
@@ -21,20 +21,20 @@ export function Spending() {
   const [month, setMonth] = useState(thisMonth());
   const [type, setType] = useState<"expense" | "income">("expense");
   const s = useLoad<{ summary: Summary }>(`budget:${month}`, () => api(`/budget?month=${month}`), [month, version]).data?.summary;
-  const t = useLoad<{ transactions: Txn[] }>(`txns:${month}`, () => api(`/transactions?month=${month}`), [month, version]).data?.transactions;
-  const rates = useLoad<{ rates: Record<string, number> }>(`fx:${s?.currency}`, () => (s ? api(`/fx/live?base=${s.currency}&to=INR,USD,JPY,EUR,GBP,SGD`) : Promise.resolve({ rates: {} })), [s?.currency]).data?.rates ?? {};
+  const mo = useMonth(month);
+  const t = mo.loaded ? mo.txns : undefined;
+  const ccy = mo.base;
+  const toBase = mo.conv;
   const shown = (t ?? []).filter((x) => (type === "expense" ? x.type === "expense" : x.type === "income"));
   const today = new Date().toISOString().slice(0, 10);
   const todays = shown.filter((x) => x.date === today);
-  const ccy = s?.currency ?? "JPY";
-  const toBase = (x: Txn) => toBaseMinor(x.amountMinor, x.currency, ccy, rates);
   const byCcy = useMemo(() => {
     const m = new Map<string, number>(); for (const x of shown) m.set(x.currency, (m.get(x.currency) ?? 0) + toBase(x));
     const sum = [...m.values()].reduce((a, b) => a + b, 0) || 1;
     return [...m].sort((a, b) => b[1] - a[1]).map(([c, v], i) => ({ c, pct: Math.round((v / sum) * 100), color: CCY_COLOR[i % CCY_COLOR.length] }));
-  }, [shown, rates]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [shown, mo.rates]); // eslint-disable-line react-hooks/exhaustive-deps
   const parts = type === "expense"
-    ? (s?.categories ?? []).filter((c) => c.spent > 0).map((c) => ({ key: String(c.id), label: c.name.split(" / ")[0], value: c.spent, color: slot(c.slot) }))
+    ? mo.categories.map((c) => ({ key: c.key, label: c.name.split(" / ")[0], value: c.spent, color: slot(c.slot) }))
     : shown.reduce((acc, x) => { const k = x.merchant; const f = acc.find((a) => a.key === k); if (f) f.value += toBase(x); else acc.push({ key: k, label: k, value: toBase(x), color: `var(--s${(acc.length % 8) + 1})` }); return acc; }, [] as { key: string; label: string; value: number; color: string }[]);
   const total = parts.reduce((a, p) => a + p.value, 0);
 
@@ -58,7 +58,7 @@ export function Spending() {
         <div className="card tight" style={{ display: "grid", gridTemplateColumns: "1fr 1px 1fr", gap: 14 }}>
           <span style={{ display: "grid" }}><span className="card-k">Today</span><b className="mid">{hide ? MASK : money(todays.reduce((a, x) => a + toBase(x), 0), ccy)}</b><small className="muted">{todays.length} transaction{todays.length === 1 ? "" : "s"}</small></span>
           <span style={{ background: "var(--line)" }} />
-          <span style={{ display: "grid" }}><span className="card-k">Daily average</span><b className="mid">{hide ? MASK : money(type === "expense" ? s?.dailyAverage ?? 0 : Math.round(total / Math.max(1, s?.daysElapsed ?? 1)), ccy)}</b><small className="muted">over {s?.daysElapsed ?? 0} days</small></span>
+          <span style={{ display: "grid" }}><span className="card-k">Daily average</span><b className="mid">{hide ? MASK : money(Math.round(total / Math.max(1, s?.daysElapsed ?? new Date().getDate())), ccy)}</b><small className="muted">over {s?.daysElapsed ?? new Date().getDate()} days</small></span>
         </div>
         {byCcy.length > 0 && (
           <div className="card tight">
@@ -78,14 +78,15 @@ const shiftM = (m: string, by: number) => { const d = new Date(Number(m.slice(0,
 
 /** Three months of spending as a heatmap: a column of 7 squares per week, Monday at the top. */
 export function Calendar() {
-  const { hide, version } = useApp();
+  const { hide, version, user } = useApp();
   const [month, setMonth] = useState(thisMonth());
   const from = shiftM(month, -2);
+  const rates = useRates(user.baseCurrency);
   const t = useLoad<{ transactions: Txn[] }>(`cal:${month}`, () => api(`/transactions?from=${from}-01&to=${month}-31&type=expense`), [month, version]).data?.transactions ?? [];
   const s = useLoad<{ summary: Summary }>(`budget:${month}`, () => api(`/budget?month=${month}`), [month, version]).data?.summary;
-  const ccy = s?.currency ?? "JPY";
+  const ccy = user.baseCurrency;
   const byDay = new Map<string, number>();
-  for (const x of t) if (x.currency === ccy) byDay.set(x.date, (byDay.get(x.date) ?? 0) + x.amountMinor);
+  for (const x of t) byDay.set(x.date, (byDay.get(x.date) ?? 0) + toBaseMinor(x.amountMinor, x.currency, ccy, rates));
   const max = Math.max(1, ...byDay.values());
   const months = [shiftM(month, -2), shiftM(month, -1), month];
   const total = [...byDay.values()].reduce((a, b) => a + b, 0);

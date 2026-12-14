@@ -1,7 +1,36 @@
 /** Pieces several screens share: a transaction row, day grouping, category colours. */
-import type { Txn } from "../api.ts";
+import { api, type Txn } from "../api.ts";
 import { Icon } from "../ui/Icon.tsx";
-import { MASK, money } from "../ui/kit.tsx";
+import { MASK, money, toBaseMinor, useApp, useLoad } from "../ui/kit.tsx";
+
+/** Live reference rates from the base currency (base → X). */
+export function useRates(base: string | undefined) {
+  return useLoad<{ rates: Record<string, number> }>(`fx:${base}`, () => (base ? api(`/fx/live?base=${base}&to=INR,USD,JPY,EUR,GBP,SGD,AUD,CAD,CHF,HKD,AED,THB,KRW,CNY`) : Promise.resolve({ rates: {} })), [base]).data?.rates ?? {};
+}
+
+/**
+ * A month's money worked out from its transactions, every currency converted to the base with
+ * live rates, so spending in another currency counts instead of silently showing as zero.
+ */
+export function useMonth(month: string) {
+  const { user, version } = useApp();
+  const base = user.baseCurrency;
+  const t = useLoad<{ transactions: Txn[] }>(`txns:${month}`, () => api(`/transactions?month=${month}`), [month, version]).data?.transactions;
+  const rates = useRates(base);
+  const conv = (x: Txn) => toBaseMinor(x.amountMinor, x.currency, base, rates);
+  const all = t ?? [];
+  const exp = all.filter((x) => x.type === "expense" || x.type === "refund");
+  const spent = exp.reduce((a, x) => a + (x.type === "refund" ? -1 : 1) * conv(x), 0);
+  const cats = new Map<string, { key: string; name: string; slot: number | null; icon: string | null; spent: number }>();
+  for (const x of exp) {
+    const k = String(x.categoryId ?? "none");
+    const c = cats.get(k) ?? { key: k, name: x.categoryName ?? "Uncategorised", slot: x.categorySlot, icon: x.categoryIcon, spent: 0 };
+    c.spent += (x.type === "refund" ? -1 : 1) * conv(x); cats.set(k, c);
+  }
+  const moneyIn = all.filter((x) => x.type === "income").reduce((a, x) => a + conv(x), 0);
+  return { loaded: !!t, txns: all, base, rates, conv, spent, count: exp.filter((x) => x.type === "expense").length, moneyIn,
+    categories: [...cats.values()].filter((c) => c.spent > 0).sort((a, b) => b.spent - a.spent) };
+}
 
 export const slot = (n: number | null | undefined) => `var(--s${n ?? 0})`;
 const ICON: Record<string, string> = { food: "cup", cup: "cup", groceries: "basket", basket: "basket", shopping: "bag", bag: "bag", transport: "car", car: "car", travel: "plane", plane: "plane", bills: "receipt", receipt: "receipt", health: "heart", heart: "heart", fun: "play", play: "play", home: "home", education: "book", book: "book", gift: "gift" };
